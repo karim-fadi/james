@@ -217,6 +217,14 @@ input.inp:focus{border-color:var(--gold)}
 .hrow .amt{font-family:'Lilita One';font-size:17px;color:var(--green);flex-shrink:0}
 .hrow .amt.neg{color:var(--red)}
 .pill.green{background:var(--green2)}.pill.red{background:var(--red2)}
+/* POSTERS / VOTERS / PSALM / VIEW ONLY */
+.poster{display:block;width:100%;border-radius:14px;margin-bottom:12px;background:rgba(0,0,0,.3)}
+.vbar .m{background:var(--gold)}
+.vote .btn{padding:10px 4px;font-size:14px}
+.voters{margin-top:8px;font-size:13px;font-weight:800;line-height:1.5}
+.voters .pill{margin-right:4px}
+.pstext{white-space:pre-line;overflow-wrap:anywhere;font-weight:800;font-size:18px;line-height:1.7;margin-bottom:16px}
+#viewBar{display:none;padding:calc(env(safe-area-inset-top) + 6px) 10px 6px;text-align:center;font-weight:900;font-size:13px;background:linear-gradient(180deg,var(--gold),var(--gold2));color:#4a2a00}
 </style>
 </head>
 <body>
@@ -233,6 +241,7 @@ input.inp:focus{border-color:var(--gold)}
 </div>
 
 <div id="app">
+  <div id="viewBar">👁 Admin view — look only, nothing can be changed</div>
   <header>
     <div class="logo">
       <div class="crest jc">J</div>
@@ -301,12 +310,8 @@ input.inp:focus{border-color:var(--gold)}
     </section>
 
     <section class="page" id="p-psalm">
-      <div class="page-title"><h2>Psalm <span>📜</span></h2><span class="sub">+10 <i class="jk">J</i> when approved</span></div>
-      <div class="card" style="margin-bottom:14px">
-        <div class="sub" style="margin-bottom:10px">Memorized a psalm? Send it to your teacher!</div>
-        <input class="inp" id="psText" placeholder="Which psalm? (e.g. Psalm 23)" maxlength="80" dir="auto" autocomplete="off">
-        <button class="btn gold wide" onclick="sendPsalm()">SEND REQUEST 📜</button>
-      </div>
+      <div class="page-title"><h2>Psalm <span>📜</span></h2><span class="sub" id="psCount"></span></div>
+      <p class="sub" style="margin:-6px 0 12px">Open a psalm, memorize it, then send a request to your teacher!</p>
       <div id="psList" style="display:flex;flex-direction:column;gap:12px"></div>
     </section>
 
@@ -426,6 +431,23 @@ function toast(m,bad){const t=$("toast");t.textContent=m;t.className=bad?"show b
 function confetti(){const cs=["#ffcc33","#3aa0ff","#5bd35b","#ff5a5a","#b46bff","#fff"];for(let i=0;i<80;i++){const d=document.createElement("div");d.className="confetti";d.style.left=Math.random()*100+"vw";d.style.background=cs[i%cs.length];d.style.animationDuration=(1.5+Math.random()*1.5)+"s";d.style.animationDelay=Math.random()*.4+"s";document.body.appendChild(d);setTimeout(()=>d.remove(),3500);}}
 function openModal(h){$("modal").innerHTML=`<button class="x" onclick="closeModal()">✕</button>`+h;$("overlay").classList.add("show");}
 function closeModal(){$("overlay").classList.remove("show");}
+/* index.html?view=<studentId> — opened from the admin panel: shows the student's page but blocks every action.
+   Does not touch the ID saved on this device. */
+const VIEW=new URLSearchParams(location.search).get("view");
+function viewOnly(){ if(VIEW) toast("Admin view: look only",true); return !!VIEW; }
+/* Pictures (event posters, psalm photos) live in  media/<eventId or psalmId> : {img}  — separate from the event/psalm
+   itself, so a vote or an edit does not make every phone download the picture again. */
+const media={};
+function mediaImg(id,cls){ if(!media[id]) loadMedia(id); return `<img class="${cls}" data-media="${esc(id)}" alt="" ${media[id]&&media[id]!=="…"?`src="${media[id]}"`:`style="display:none"`}>`; }
+async function loadMedia(id){
+  media[id]="…";
+  try{
+    const d=(await col("media").doc(id).get()).data();
+    if(!d||!/^data:image\//.test(d.img||"")) return;
+    media[id]=d.img;
+    document.querySelectorAll("img[data-media]").forEach(x=>{if(x.dataset.media===id){x.src=d.img;x.style.display="";}});
+  }catch(e){ delete media[id]; console.error(e); }
+}
 
 /* ============================================================
    4. LOGIN
@@ -441,7 +463,8 @@ async function doLogin(){
 }
 $("loginId").addEventListener("keydown",e=>{if(e.key==="Enter")doLogin();});
 const savedId=localStorage.getItem("james_id");
-if(savedId){$("loginId").value=savedId;doLogin();}
+if(VIEW){$("viewBar").style.display="block";startApp(VIEW);}
+else if(savedId){$("loginId").value=savedId;doLogin();}
 
 /* ============================================================
    5. LIVE DATA
@@ -454,6 +477,7 @@ function startApp(id){
     students.sort((a,b)=>b.earned-a.earned||a.name.localeCompare(b.name));   // ranked by Jokens earned
     students.forEach((x,i)=>{x.rank=i&&students[i-1].earned===x.earned?students[i-1].rank:i+1;});   // equal Jokens = same rank
     me=students.find(x=>x.id===id);
+    if(!me&&VIEW){$("login").style.display="";$("loginErr").textContent="Student not found";return;}
     if(!me){localStorage.removeItem("james_id");location.reload();return;}
     renderMe();renderRank();renderArena();renderMeStats();renderBadges();renderShop();renderChal();renderNews();
   });
@@ -466,6 +490,7 @@ function startApp(id){
   col("attendance").onSnapshot(s=>{att={};s.docs.forEach(d=>att[d.id]=d.data()||{});renderMeStats();},e=>console.error(e));
   col("history").where("sid","==",id).onSnapshot(s=>{hist=s.docs.map(d=>d.data()).sort((a,b)=>(b.at||0)-(a.at||0));renderMeStats();},e=>console.error(e));
   col("psalms").where("sid","==",id).onSnapshot(s=>{myPsalms=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.at||0)-(a.at||0));renderPsalm();},e=>console.error(e));
+  col("psalmList").onSnapshot(s=>{psalmList=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));renderPsalm();},e=>console.error(e));
 }
 
 /* ============================================================
@@ -520,24 +545,26 @@ function renderArena(){
       <div><h3>${esc(x.name)}</h3><div class="req">${x.min} – ${x.max} ${COIN}</div></div>
       <div class="tag">${cur?"YOU ARE HERE":reached?"UNLOCKED":"LOCKED"}</div></div>`;}).join("");
 }
+/* votes on an event: true = going, "maybe", false = not going */
+const VOTES = [{v:true,em:"✅",name:"Going",c:"green",bar:"g"},{v:"maybe",em:"🤔",name:"Maybe",c:"gold",bar:"m"},{v:false,em:"❌",name:"Not going",c:"red",bar:"n"}];
 function renderNews(){
   if(!me) return;
   if(!news.length){$("newsList").innerHTML=`<div class="empty"><div class="em">📭</div>No events yet</div>`;return;}
   $("newsList").innerHTML=news.map((n,i)=>{
-    const v=n.votes||{}, mine=v[me.id];
-    const g=Object.values(v).filter(x=>x===true).length, no=Object.values(v).filter(x=>x===false).length, tot=g+no||1;
+    const v=n.votes||{}, who=VOTES.map(x=>students.filter(s=>v[s.id]===x.v)), tot=who.reduce((a,l)=>a+l.length,0)||1;
     return `<div class="card news" style="animation-delay:${i*60}ms">
-      <h3>${esc(n.title)}</h3><p>${esc(n.text)}</p>
-      <div class="vote">
-        <button class="btn green ${mine===true?"chosen":""}" onclick="vote('${n.id}',true)">✅ I'm going</button>
-        <button class="btn red ${mine===false?"chosen":""}" onclick="vote('${n.id}',false)">❌ Not going</button>
-      </div>
-      <div class="vbar"><i class="g" style="width:${g/tot*100}%"></i><i class="n" style="width:${no/tot*100}%"></i></div>
-      <div class="vcount"><span>${g} going</span><span>${no} not going</span></div></div>`;}).join("");
+      ${n.hasImg?mediaImg(n.id,"poster"):""}
+      <h3 dir="auto">${esc(n.title)}</h3><p dir="auto">${esc(n.text)}</p>
+      <div class="vote">${VOTES.map(x=>`<button class="btn ${x.c} ${v[me.id]===x.v?"chosen":""}" onclick="vote('${n.id}',${x.v==="maybe"?"'maybe'":x.v})">${x.em} ${x.name}</button>`).join("")}</div>
+      <div class="vbar">${VOTES.map((x,j)=>`<i class="${x.bar}" style="width:${who[j].length/tot*100}%"></i>`).join("")}</div>
+      ${VOTES.map((x,j)=>`<div class="voters"><span class="pill ${x.c}">${x.em} ${x.name} ${who[j].length}</span>${who[j].map(s=>esc(s.name)).join(", ")}</div>`).join("")}</div>`;}).join("");
 }
 async function vote(id,val){
-  await col("events").doc(id).set({votes:{[me.id]:val}},{merge:true});
-  toast(val?"See you there! 🎉":"Maybe next time 🙂");
+  if(viewOnly()) return;
+  try{
+    await col("events").doc(id).update({[`votes.${me.id}`]:val});
+    toast(val===true?"See you there! 🎉":val==="maybe"?"Hope you can make it! 🤞":"Maybe next time 🙂");
+  }catch(e){toast("Could not save. Check your connection.",true);}
 }
 function renderChal(){
   if(!me) return;
@@ -602,6 +629,7 @@ function renderSpirit(){
 }
 function pickSpDay(k){ spDay=k; renderSpirit(); }
 async function toggleSpirit(k){
+  if(viewOnly()) return;
   const cur=spirit.days[spDay]||{}, val=!cur[k];
   const allDone=val&&spFor(spDay).every(x=>x.k===k||cur[x.k]);
   try{
@@ -611,6 +639,7 @@ async function toggleSpirit(k){
   }catch(e){toast("Could not save. Check your connection.",true);}
 }
 async function toggleE3traf(){
+  if(viewOnly()) return;
   const mk=mkey(new Date()), val=spirit.e3traf[mk]!==true;
   try{
     const p=col("spirituals").doc(me.id).set({e3traf:{[mk]:val},e3ts:{[mk]:val?Date.now():FV.delete()}},{merge:true});
@@ -628,7 +657,7 @@ const FRIDAYS = Array.from({length:52},(_,i)=>{const d=new Date(2026,10,20);d.se
 const CATS = [   // must match admin file
   {k:"odas",em:"⛪",name:"Odas"},{k:"madares",em:"📚",name:"Fasl"},{k:"asheya",em:"🌙",name:"3asheya"},{k:"dars",em:"📖",name:"Dars Ketab"},
 ];
-let att={}, hist=[], myPsalms=[];
+let att={}, hist=[], myPsalms=[], psalmList=[];
 const attHas = (k,c,id)=>((att[k]||{})[c]||{})[id]===true;
 const takenWeeks = c=>{const t=dkey(new Date());return FRIDAYS.filter(k=>k<=t&&Object.values((att[k]||{})[c]||{}).some(v=>v===true));};
 /* weeks in a row I attended, counting back from the latest week attendance was taken */
@@ -656,21 +685,45 @@ function renderMeStats(){
   $("meHist").innerHTML=hist.length?hist.slice(0,60).map(h=>`<div class="hrow"><div class="grow"><b dir="auto">${esc(h.reason||"Jokens")}</b><span>${new Date(h.at).toLocaleString("en-GB",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})}</span></div><span class="amt ${h.amt<0?"neg":""}">${h.amt>0?"+":""}${h.amt} ${COIN}</span></div>`).join("")
     :`<div class="empty" style="padding:16px">No history yet</div>`;
 }
-/* psalms/<auto> : { sid, name, text, status:"pending"|"approved"|"rejected", at }  — admin approves → +10 Jokens */
-async function sendPsalm(){
-  const text=$("psText").value.trim();
-  if(!text){toast("Write which psalm you memorized",true);return;}
-  if(myPsalms.some(p=>p.status!=="rejected"&&String(p.text).toLowerCase()===text.toLowerCase())){toast("You already sent this one",true);return;}
+/* psalmList/<auto> : { title, pts, text, hasImg, createdAt }  — posted by the admin (photo in media/<same id>)
+   psalms/<studentId>_<psalmId> : { sid, name, psalmId, text (= title), pts, status:"pending"|"approved"|"rejected", at }
+   One request per psalm: a rejected one can be sent again, an approved one cannot. Admin approves → Jokens added. */
+const psReq = id=>myPsalms.find(p=>p.psalmId===id);
+const psPill = p=>p.status==="approved"?`<span class="pill green">✅ +${p.pts||10} ${COIN}</span>`:p.status==="rejected"?`<span class="pill red">❌ Try again</span>`:`<span class="pill">⏳ Waiting</span>`;
+function openPsalm(id){
+  const x=psalmList.find(y=>y.id===id); if(!x) return;
+  const p=psReq(id), st=p&&p.status;
+  openModal(`<h2 style="font-size:24px;color:var(--gold);padding-right:44px" dir="auto">${esc(x.title)}</h2>
+    <p class="sub" style="margin:4px 0 14px">${x.pts} ${COIN} when your teacher approves</p>
+    ${x.hasImg?mediaImg(id,"poster"):""}${x.text?`<div class="pstext" dir="auto">${esc(x.text)}</div>`:""}
+    ${st==="approved"||st==="pending"?`<div style="text-align:center">${psPill(p)}</div>`
+      :`<button class="btn gold wide" id="psSend" onclick="sendPsalm('${id}')">${st?"SEND AGAIN":"I MEMORIZED IT"} 📜</button>`}`);
+}
+async function sendPsalm(id){
+  if(viewOnly()) return;
+  const x=psalmList.find(y=>y.id===id); if(!x) return;
+  const ref=col("psalms").doc(me.id+"_"+id); $("psSend").disabled=true;
   try{
-    await col("psalms").add({sid:me.id,name:me.name,text,status:"pending",at:Date.now()});
-    $("psText").value=""; toast("Sent! Wait for your teacher 📜");
-  }catch(e){toast("Could not send. Check your connection.",true);}
+    await db.runTransaction(async t=>{
+      const d=(await t.get(ref)).data();
+      if(d&&d.status!=="rejected") throw new Error("sent");
+      t.set(ref,{sid:me.id,name:me.name,psalmId:id,text:x.title,pts:x.pts,status:"pending",at:Date.now()});
+    });
+    closeModal(); toast("Sent! Wait for your teacher 📜");
+  }catch(e){
+    const b=$("psSend"); if(b) b.disabled=false;
+    toast(e.message==="sent"?"You already sent this one":"Could not send. Check your connection.",true);
+  }
 }
 function renderPsalm(){
-  const st={pending:`<span class="pill">⏳ Waiting</span>`,approved:`<span class="pill gold">✅ +10 ${COIN}</span>`,rejected:`<span class="pill red">❌ Try again</span>`};
-  $("psList").innerHTML=myPsalms.length?myPsalms.map(p=>`<div class="card" style="display:flex;align-items:center;gap:10px"><div style="font-size:30px">📜</div>
-    <div style="flex:1;min-width:0"><h3 style="font-size:18px;overflow-wrap:anywhere" dir="auto">${esc(p.text)}</h3><div class="sub">${new Date(p.at).toLocaleDateString("en-GB",{day:"numeric",month:"short"})}</div></div>${st[p.status]||""}</div>`).join("")
-    :`<div class="empty"><div class="em">📜</div>No psalm requests yet</div>`;
+  const row=(title,sub,right,click)=>`<div class="card" style="display:flex;align-items:center;gap:10px;${click?"cursor:pointer":""}" ${click?`onclick="openPsalm('${click}')"`:""}><div style="font-size:30px">📜</div>
+    <div style="flex:1;min-width:0"><h3 style="font-size:18px;overflow-wrap:anywhere" dir="auto">${esc(title)}</h3><div class="sub">${sub}</div></div>${right}</div>`;
+  /* requests whose psalm is no longer posted (or old ones written by hand) stay visible at the bottom */
+  const old=myPsalms.filter(p=>!psalmList.some(x=>x.id===p.psalmId));
+  $("psCount").textContent=psalmList.length?`${psalmList.filter(x=>(psReq(x.id)||{}).status==="approved").length} / ${psalmList.length} memorized`:"";
+  $("psList").innerHTML=(psalmList.length?psalmList.map(x=>{const p=psReq(x.id);return row(x.title,`${x.pts} ${COIN} • tap to open`,p?psPill(p):`<span class="pill gold">NEW</span>`,x.id);}).join("")
+    :`<div class="empty"><div class="em">📜</div>No psalms posted yet</div>`)
+    +(old.length?`<h3 style="font-size:18px;margin-top:6px">Earlier requests</h3>`+old.map(p=>row(p.text,new Date(p.at).toLocaleDateString("en-GB",{day:"numeric",month:"short"}),psPill(p))).join(""):"");
 }
 
 /* ============================================================
@@ -678,6 +731,7 @@ function renderPsalm(){
    ============================================================ */
 let quiz=null;
 function startChallenge(id){
+  if(viewOnly()) return;
   const c=challenges.find(x=>x.id===id); if(!c) return;
   if(me.done[c.id]){toast(`Already completed: +${me.done[c.id]} Jokens`);return;}
   const qs=c.questions||[];
@@ -726,6 +780,7 @@ async function finishQuiz(){
    8. SHOP
    ============================================================ */
 function buy(id){
+  if(viewOnly()) return;
   const g=shop.find(x=>x.id===id); if(!g||g.qty<=0) return;
   if(me.coins<g.cost){toast(`Need ${g.cost-me.coins} more Jokens`,true);return;}
   openModal(`<div class="result">${g.photo?`<img src="${g.photo}" style="width:140px;height:140px;object-fit:cover;border-radius:20px;margin:0 auto;border:3px solid var(--gold)">`:`<div class="em" style="animation:none">${esc(g.emoji||"🎁")}</div>`}
